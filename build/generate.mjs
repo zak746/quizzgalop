@@ -17,6 +17,56 @@ import { EXTRA_QUIZZES } from '../data/extra-quizzes.mjs';
 import { QUIZ_EXPANSION as QUIZ_EXPANSION_1_3 } from '../data/quiz-expansion-g1-3.mjs';
 import { QUIZ_EXPANSION as QUIZ_EXPANSION_4_7 } from '../data/quiz-expansion-g4-7.mjs';
 import { FICHES_DETAILLEES } from '../data/fiches-detaillees.mjs';
+import { GUIDES } from '../data/guides.mjs';
+import { renduOutilGuide } from './outils-interactifs.mjs';
+
+const DATE_MAJ = '2026-12-02';
+
+function echapperHtml(v) {
+  return String(v == null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function normaliserTexte(s) {
+  return String(s || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+/**
+ * Moteur de recommandations thématiques automatiques :
+ * associe à chaque page (quiz, niveau, fiche, conseil) les guides les plus
+ * proches par niveau de Galop et recouvrement lexical.
+ */
+function guidesPour(niveauNum, contexte = '', max = 3) {
+  const txt = normaliserTexte(contexte);
+  return GUIDES
+    .map((g) => {
+      let score = g.niveaux.includes(niveauNum) ? 3 : 0;
+      for (const kw of g.motsCles) {
+        if (txt.includes(normaliserTexte(kw))) score += 5;
+      }
+      return { g, score };
+    })
+    .sort((a, b) => b.score - a.score)
+    .slice(0, max)
+    .map((x) => x.g);
+}
+
+function relatedGuidesHtml(guides, eyebrow = 'GUIDES THÉMATIQUES LIÉS', titre = 'Approfondir avec nos guides illustrés') {
+  if (!guides?.length) return '';
+  const cards = guides.map((g) => `<a class="related-card" href="/guides/${g.slug}/">
+    <span>${g.niveauxLabel} · ${g.categorie}</span>
+    <strong>${g.h1.split(' : ')[0]}</strong>
+    <p>${g.intro.slice(0, 118).replace(/\s+\S*$/, '')}…</p>
+    <em>Ouvrir le guide →</em>
+  </a>`).join('');
+  return `<section class="related-strip"><p class="eyebrow">${eyebrow}</p><h2>${titre}</h2><div class="related-cards">${cards}</div></section>`;
+}
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const OUT = ROOT;
@@ -168,7 +218,25 @@ function pageAccueil() {
   </div>
 </a>`).join('\n');
 
-  const body = `<section class="home-ref-hero">
+  const guidesPhares = GUIDES.slice(0, 6).map((g) => `<a class="related-card" href="/guides/${g.slug}/">
+  <span>${g.niveauxLabel} · ${g.categorie}</span>
+  <strong>${g.h1.split(' : ')[0]}</strong>
+  <p>${g.intro.slice(0, 108).replace(/\s+\S*$/, '')}…</p>
+  <em>Consulter le guide →</em>
+</a>`).join('\n');
+
+  const body = `<nav class="home-quick-nav" aria-label="Navigation rapide">
+  <a class="home-quick-brand" href="/"><img src="/assets/logo-embleme.svg" alt="" width="36" height="36"><span>QUIZZ GALOP</span></a>
+  <div class="home-quick-links">
+    <a href="/quiz/">Quiz (${TOTAL_QUIZZES})</a>
+    <a href="/fiches/">Fiches PDF</a>
+    <a href="/guides/">Guides illustrés</a>
+    <a href="/conseils/">Conseils</a>
+    <a href="/progression/">Progression</a>
+    <a class="home-quick-cta" href="/examen/">Examen blanc</a>
+  </div>
+</nav>
+<section class="home-ref-hero">
   <img class="home-ref-bg" src="${banniereAccueil()}" alt="" width="1800" height="1013" loading="eager">
   <div class="home-ref-copy">
     <img class="hero-fer" src="/assets/icon-horseshoe.svg" alt="" width="96" height="96"><p class="eyebrow">RÉVISION ÉQUESTRE EN LIGNE</p>
@@ -197,12 +265,14 @@ function pageAccueil() {
 
 ${pubContenu('accueil-niveaux')}
 
-<section class="home-levels" id="niveaux"><div class="method-heading"><img class="section-fer" src="/assets/icon-horseshoe.svg" alt="" width="96" height="96"><p class="eyebrow">GALOP 1 À 7</p><h2>Choisis ton niveau</h2></div><div class="niveaux-grid">${cartes}</div></section>`;
+<section class="home-levels" id="niveaux"><div class="method-heading"><img class="section-fer" src="/assets/icon-horseshoe.svg" alt="" width="96" height="96"><p class="eyebrow">GALOP 1 À 7</p><h2>Choisis ton niveau</h2></div><div class="niveaux-grid">${cartes}</div></section>
+
+<section class="home-guides"><div class="method-heading"><p class="eyebrow">SCHÉMAS & OUTILS INTERACTIFS</p><h2>Guides thématiques illustrés</h2><p>Figures et lettres de manège interactives, parties du corps, robes, selle, filet, sabot et plantes toxiques.</p></div><div class="home-guides-grid">${guidesPhares}</div><div class="home-guides-foot"><a class="btn-primaire" href="/guides/">Voir tous les guides illustrés →</a></div></section>`;
 
   return layout({
     path: '/',
-    title: 'Quizz Galop — révise les Galops 1 à 7 en ligne',
-    description: 'Quiz, fiches structurées et progression pour réviser la théorie des Galops 1 à 7 selon les grands axes du programme officiel FFE.',
+    title: 'Quizz Galop : quiz, fiches PDF et examens Galops 1 à 7',
+    description: 'Révise gratuitement la théorie des Galops 1 à 7 : 106 quiz corrigés, fiches PDF à imprimer, schémas interactifs (manège, anatomie, robes) et examens blancs.',
     body,
     ogType: 'website',
     bodyClass: 'home-reference',
@@ -259,7 +329,10 @@ function pageHubQuiz() {
       c.quizzes.map((q) => quizCardHtml(n, c, q))
     ).join('\n');
     return `<div class="categorie">
-  <h2>Galop ${n.n}</h2>
+  <div class="hub-level-head">
+    <h2>Galop ${n.n} (${totalQuizzes(n)} quiz)</h2>
+    <div class="hub-level-links"><a href="/galop-${n.n}/">Parcours Galop ${n.n} →</a><a href="/fiches/galop-${n.n}/">Fiche PDF →</a><a href="/examen/?galop=${n.n}">Examen blanc →</a></div>
+  </div>
   ${quizCarouselHtml(items, `Quiz Galop ${n.n}`)}
 </div>`;
   }).join('\n');
@@ -281,8 +354,8 @@ ${sections}`;
 
   return layout({
     path: '/quiz/',
-    title: 'Tous les quiz Galops 1 à 7 — Quizz Galop',
-    description: 'Tous les quiz de révision des Galops 1 à 7 : anatomie, soins, matériel, alimentation, locomotion, sécurité et pratique équestre.',
+    title: `Catalogue des ${TOTAL_QUIZZES} quiz Galops 1 à 7 — Quizz Galop`,
+    description: `Accède au catalogue complet des ${TOTAL_QUIZZES} quiz d’équitation (${TOTAL_QUESTIONS} questions corrigées) classés du Galop 1 au Galop 7, avec fiches PDF et examens blancs.`,
     body,
     crumbs: [{ nom: 'Accueil', href: '/' }, { nom: 'Tous les quiz', href: '/quiz/' }],
     masquerFilCrumb: Boolean(banniere),
@@ -327,20 +400,32 @@ function pageNiveau(n) {
   </div>
 </div>`;
 
+  const guidesNiveau = guidesPour(n.n, n.categories.map((c) => c.titre).join(' '), 3);
+  const conseilsEligibles = CONSEILS.filter((c) => (c.niveauxNums || []).includes(n.n));
+  const conseilsNiveau = conseilsEligibles.length
+    ? [conseilsEligibles[(n.n - 1) % conseilsEligibles.length], conseilsEligibles[n.n % conseilsEligibles.length]].filter((c, i, arr) => arr.indexOf(c) === i)
+    : [];
+  const blocConseils = conseilsNiveau.length
+    ? `<section class="related-strip"><p class="eyebrow">MÉTHODE DE RÉVISION</p><h2>Conseils utiles pour préparer le Galop ${n.n}</h2><div class="related-cards">${conseilsNiveau.map((c) => `<a class="related-card" href="/conseils/${c.slug}/"><span>${c.niveaux}</span><strong>${c.titre}</strong><p>${c.intro.slice(0, 110).replace(/\s+\S*$/, '')}…</p><em>Lire le conseil →</em></a>`).join('')}</div></section>`
+    : '';
+
   const contenu = `<div class="niveau-outils">
-  <a class="btn-primaire" href="/fiches/galop-${n.n}/">Lire la fiche Galop ${n.n}</a>
+  <a class="btn-primaire" href="/fiches/galop-${n.n}/">Fiche Galop ${n.n} &amp; PDF</a>
+  <a class="btn-secondaire" href="/examen/?galop=${n.n}">Examen blanc Galop ${n.n}</a>
   <a class="btn-secondaire" href="/progression/">Voir ma progression</a>
 </div>
-<div class="niveau-facts" aria-label="Aperçu du parcours"><div><strong>${totalQuizzes(n)}</strong><span>quiz thématiques</span></div><div><strong>${totalQuestions(n)}</strong><span>questions corrigées</span></div><div><strong>3</strong><span>axes du programme</span></div></div>
+<div class="niveau-facts" aria-label="Aperçu du parcours"><div><strong>${totalQuizzes(n)}</strong><span>quiz thématiques</span></div><div><strong>${totalQuestions(n)}</strong><span>questions corrigées</span></div><div><strong>PDF</strong><span>fiche à imprimer</span></div></div>
 ${sections}
+${relatedGuidesHtml(guidesNiveau, `GUIDES ILLUSTRÉS · GALOP ${n.n}`, `Schémas et guides utiles pour le Galop ${n.n}`)}
+${blocConseils}
 <section class="niveau-faq"><p class="eyebrow">QUESTIONS FRÉQUENTES</p><h2>Réviser le Galop ${n.n}</h2>${faqHtml(n)}</section>
 <section class="other-levels-wrap"><p class="eyebrow">POURSUIVRE LE PARCOURS</p><h2>Réviser un autre niveau</h2><div class="other-levels">${autres}</div></section>`;
   const body = `${hero}${pubContenu('niveau-haut')}${contenu}`;
 
   return layout({
     path: `/galop-${n.n}/`,
-    title: `Quiz Galop ${n.n} : révise toute la théorie — Quizz Galop`,
-    description: `Quiz Galop ${n.n} en ligne : ${n.accroche} Réponses immédiates, ${totalQuestions(n)} questions au total.`,
+    title: `Quiz Galop ${n.n} : tests et questions corrigées — Quizz Galop`,
+    description: `Quiz Galop ${n.n} gratuit : ${totalQuestions(n)} questions corrigées, examen blanc chronométré et fiche PDF à imprimer pour réviser la théorie du Galop ${n.n}.`,
     body,
     crumbs: [{ nom: 'Accueil', href: '/' }, { nom: `Galop ${n.n}`, href: `/galop-${n.n}/` }],
     masquerFilCrumb: Boolean(banniere),
@@ -378,6 +463,10 @@ function faqNiveau(n) {
     {
       q: `Comment savoir si je suis prêt pour la théorie du Galop ${n.n} ?`,
       r: `La page Progression indique le pourcentage acquis niveau par niveau, calculé sur vos réponses. L’examen blanc, chronométré et tiré au hasard dans le niveau, est le meilleur test : s’il passe deux fois de suite, la théorie est en place.`
+    },
+    {
+      q: `Puis-je imprimer une fiche de révision ou un questionnaire pour le Galop ${n.n} ?`,
+      r: `Oui : la fiche illustrée du Galop ${n.n} est téléchargeable gratuitement au format PDF prêt à imprimer, avec planches légendées, cours structuré, checklist et lexique. Tu peux aussi lancer un examen blanc chronométré de 20 questions tirées au sort pour tester tes acquis.`
     },
     {
       q: `Ces quiz remplacent-ils le manuel officiel du Galop ${n.n} ?`,
@@ -426,10 +515,29 @@ function pageQuiz(n, cat, quiz) {
     ...cat.quizzes.filter((q) => q.slug !== quiz.slug).map((q) => quizCardHtml(n, cat, q)),
     ...n.categories.filter((c) => c.slug !== cat.slug).flatMap((c) => c.quizzes.map((q) => quizCardHtml(n, c, q)))
   ].join('\n');
+  const guidesQuiz = guidesPour(n.n, `${quiz.titre} ${cat.titre} ${quiz.slug}`, 2);
+  const memoItems = quiz.questions.map((q, idx) =>
+    `<li><strong>${idx + 1}. ${echapperHtml(q.q)}</strong><span class="quiz-corrige-rep">Réponse attendue : ${echapperHtml(q.options[q.bonne])}.</span> ${echapperHtml(q.explication || '')}</li>`
+  ).join('');
+  const memoSection = `<section class="quiz-memo" aria-label="Mémo pédagogique du quiz">
+  <p class="eyebrow">MÉMO DE RÉVISION · GALOP ${n.n}</p>
+  <h2>Ce que tu révises dans « ${echapperHtml(quiz.titre)} »</h2>
+  <p class="lede">Ce quiz gratuit de ${quiz.questions.length} questions porte sur le thème « ${echapperHtml(cat.titre)} » du Galop ${n.n}. Réponds d’abord aux questions ci-dessus sans aide, puis déplie le mémo corrigé ci-dessous pour consolider chaque règle avant ton examen en club.</p>
+  <details class="quiz-corriges-memo">
+    <summary>Déplier le corrigé pédagogique des ${quiz.questions.length} questions</summary>
+    <ol class="quiz-corriges-list">${memoItems}</ol>
+  </details>
+  <div class="related-cards">
+    <a class="related-card" href="/fiches/galop-${n.n}/"><span>FICHE ILLUSTRÉE + PDF</span><strong>Fiche de révision Galop ${n.n}</strong><p>Retrouve le cours structuré, les deux planches légendées, le lexique et le PDF imprimable.</p><em>Ouvrir la fiche →</em></a>
+    <a class="related-card" href="/examen/?galop=${n.n}"><span>SIMULATION CHRONOMÉTRÉE</span><strong>Examen blanc Galop ${n.n}</strong><p>Teste-toi sur 20 questions mélangées avec chrono et bilan détaillé par thème.</p><em>Lancer l’examen →</em></a>
+    ${guidesQuiz.map((g) => `<a class="related-card" href="/guides/${g.slug}/"><span>GUIDE · ${g.niveauxLabel}</span><strong>${g.h1.split(' : ')[0]}</strong><p>${g.intro.slice(0, 102).replace(/\s+\S*$/, '')}…</p><em>Voir le guide →</em></a>`).join('')}
+  </div>
+</section>`;
+
   const experience = `<div class="quiz-ref-background" aria-hidden="true"><img src="/assets/maquette-quiz-fond.webp" alt="" width="1672" height="940" fetchpriority="high" decoding="async"></div>
 <section class="quiz-ref-stage">
   <div class="quiz-ref-center">
-    <div class="quiz-mobile-context"><a href="/galop-${n.n}/" aria-label="Retour aux quiz Galop ${n.n}">←</a><span><small>GALOP ${n.n}</small><h1>${quiz.titre}</h1></span></div>
+    <div class="quiz-mobile-context"><a href="/galop-${n.n}/" aria-label="Retour aux quiz Galop ${n.n}">←</a><span><small>GALOP ${n.n} · ${echapperHtml(cat.titre.toUpperCase())}</small><h1>${quiz.titre}</h1></span><a class="quiz-ctx-fiche" href="/fiches/galop-${n.n}/">Fiche Galop ${n.n}</a></div>
     <div class="quiz-ref-card" id="quiz-app" data-quiz="${dataId}">
       <header><span id="quiz-compteur">Question 1 / ${quiz.questions.length}</span><div class="quiz-ref-track" id="quiz-progressbar" role="progressbar" aria-label="Progression du quiz" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="quiz-progres"></i></div><strong id="quiz-pourcentage">0%</strong></header>
       <div id="quiz-zone"></div>
@@ -613,7 +721,7 @@ function pageQuiz(n, cat, quiz) {
 })();
 </script>`;
 
-  const body = `${experience}${pubContenu('quiz-fin')}`;
+  const body = `${experience}${memoSection}${pubContenu('quiz-fin')}`;
 
   return layout({
     path: `/galop-${n.n}/${cat.slug}/${quiz.slug}/`,
@@ -621,7 +729,7 @@ function pageQuiz(n, cat, quiz) {
        dépassait 75 caractères, or Google tronque l'affichage vers 60. On garde
        « Quiz Galop N » qui porte le mot-clé, on lâche le nom du site. */
     title: titreCourt(`${quiz.titre} — Quiz Galop ${n.n}`, `Galop ${n.n}`),
-    description: `${quiz.titre} : quiz de ${quiz.questions.length} questions pour réviser le Galop ${n.n}. Correction immédiate.`,
+    description: `${quiz.titre} (Galop ${n.n}) : quiz gratuit de ${quiz.questions.length} questions corrigées avec explications détaillées, mémo de révision et fiche PDF.`,
     body,
     crumbs: [
       { nom: 'Accueil', href: '/' },
@@ -629,16 +737,20 @@ function pageQuiz(n, cat, quiz) {
       { nom: quiz.titre, href: `/galop-${n.n}/${cat.slug}/${quiz.slug}/` }
     ],
     masquerHeader: true,
-    masquerFooter: true,
+    masquerFooter: false,
     masquerFilCrumb: true,
     bodyClass: 'page-quiz-reference',
     jsonLd: [{
       '@context': 'https://schema.org',
       '@type': 'Quiz',
-      name: quiz.titre,
-      about: `Galop ${n.n}`,
+      name: `${quiz.titre} — Quiz Galop ${n.n}`,
+      description: `Quiz d’entraînement de ${quiz.questions.length} questions corrigées sur le thème ${cat.titre} pour le Galop ${n.n}.`,
+      about: { '@type': 'Thing', name: `Théorie équestre Galop ${n.n} — ${cat.titre}` },
       educationalLevel: `Galop ${n.n}`,
-      numberOfQuestions: quiz.questions.length
+      inLanguage: 'fr',
+      isAccessibleForFree: true,
+      numberOfQuestions: quiz.questions.length,
+      provider: { '@type': 'Organization', name: SITE.nom, url: `${SITE.origin}/` }
     }]
   });
 }
@@ -674,6 +786,7 @@ function pageFiche(p) {
   const erreurs = detail.erreurs.map((item) => `<article><span>À CORRIGER</span><h3>${item.erreur}</h3><p><strong>Le bon réflexe :</strong> ${item.correction}</p></article>`).join('');
   const lexique = detail.lexique.map((item) => `<div><dt>${item.terme}</dt><dd>${item.definition}</dd></div>`).join('');
   const quizzes = niveau.categories.flatMap((c) => c.quizzes.slice(0, 2).map((q) => quizCardHtml(niveau, c, q))).join('');
+  const guidesFiche = guidesPour(p.n, `${detail.titre} ${detail.intro}`, 3);
   const suivant = p.n < 7 ? `<a class="btn-secondaire" href="/fiches/galop-${p.n + 1}/">Fiche Galop ${p.n + 1} →</a>` : '';
   const pdf = `/assets/pdf/fiche-revision-galop-${p.n}.pdf`;
   const telechargement = `<a class="btn-secondaire fiche-download" href="${pdf}" download>Télécharger le PDF ↓</a>`;
@@ -685,36 +798,101 @@ function pageFiche(p) {
   <section id="checklist" class="fiche-section fiche-checklist"><div class="fiche-section-heading"><p class="eyebrow">AVANT L’EXAMEN</p><h2>Ma checklist Galop ${p.n}</h2></div><ul>${checklist}</ul></section>
   <section id="pieges" class="fiche-section"><div class="fiche-section-heading"><p class="eyebrow">AUTO-CORRECTION</p><h2>Les erreurs fréquentes</h2></div><div class="fiche-erreurs">${erreurs}</div></section>
   <section id="lexique" class="fiche-section fiche-lexique"><div class="fiche-section-heading"><p class="eyebrow">MOTS À MAÎTRISER</p><h2>Mini-lexique</h2></div><dl>${lexique}</dl></section>
+  ${relatedGuidesHtml(guidesFiche, `APPROFONDIR · GALOP ${p.n}`, `Guides illustrés complémentaires au Galop ${p.n}`)}
   <div class="source-officielle fiche-source"><span>À utiliser avec ton enseignant</span><p>Cette synthèse aide à réviser la théorie. Elle ne remplace ni la pratique encadrée, ni les critères d’évaluation de ton club, ni le document fédéral de référence.</p></div>
   <section id="entrainement" class="fiche-section"><div class="fiche-section-heading"><p class="eyebrow">PASSER À L’ACTION</p><h2>Vérifie tes acquis</h2></div>${quizCarouselHtml(quizzes, `Quiz associés à la fiche Galop ${p.n}`)}</section>
-  <div class="fiche-nav"><a class="btn-primaire" href="/galop-${p.n}/">Tous les quiz Galop ${p.n}</a>${suivant}</div>`;
+  <div class="fiche-nav"><a class="btn-primaire" href="/galop-${p.n}/">Tous les quiz Galop ${p.n}</a><a class="btn-secondaire" href="/examen/?galop=${p.n}">Examen blanc Galop ${p.n}</a>${suivant}</div>`;
   const body = `<div class="fiche-hero fiche-hero-${p.n}"><img src="/assets/badge-galop-${p.n}.webp" alt="Badge Galop ${p.n}" width="640" height="800"><div><p class="eyebrow">FICHE DE RÉVISION · NIVEAU ${p.n}</p><h1>Fiche de révision Galop ${p.n}</h1><p class="lede">${detail.intro}</p><div class="ornement-line"><i></i><b>✦</b><i></i></div><div class="fiche-hero-actions"><a class="btn-primaire" href="#programme">Lire la fiche</a>${telechargement}</div></div></div>
   ${pubContenu('fiche-haut')}
   ${contenu}`;
-  return layout({path:`/fiches/galop-${p.n}/`, title:`Fiche de révision Galop ${p.n} illustrée — Quizz Galop`, description:`Fiche Galop ${p.n} complète : programme, cours structuré, illustrations, checklist, erreurs fréquentes, lexique et quiz corrigés.`, body, crumbs:[{nom:'Accueil',href:'/'},{nom:'Fiches',href:'/fiches/'},{nom:`Galop ${p.n}`,href:`/fiches/galop-${p.n}/`}], bodyClass:`page-fiche-reference level-${p.n}`});
+  return layout({
+    path:`/fiches/galop-${p.n}/`,
+    title:`Fiche Galop ${p.n} PDF à imprimer & cours — Quizz Galop`,
+    description:`Fiche de révision Galop ${p.n} gratuite en ligne et PDF à imprimer : programme, planches illustrées, cours complet, erreurs fréquentes, lexique et quiz corrigés.`,
+    body,
+    crumbs:[{nom:'Accueil',href:'/'},{nom:'Fiches',href:'/fiches/'},{nom:`Galop ${p.n}`,href:`/fiches/galop-${p.n}/`}],
+    bodyClass:`page-fiche-reference level-${p.n}`,
+    jsonLd:[{
+      '@context':'https://schema.org',
+      '@type':'LearningResource',
+      name:`Fiche de révision Galop ${p.n}`,
+      description:detail.intro,
+      educationalLevel:`Galop ${p.n}`,
+      inLanguage:'fr',
+      isAccessibleForFree:true,
+      dateModified:DATE_MAJ,
+      learningResourceType:'Fiche de révision',
+      url:url(`/fiches/galop-${p.n}/`),
+      provider:{'@type':'Organization',name:SITE.nom,url:`${SITE.origin}/`}
+    }]
+  });
 }
 
 /* ================= CONSEILS ================= */
 function pageConseils() {
   const cards = CONSEILS.map((a, i) => `<a class="conseil-card" href="/conseils/${a.slug}/"><b>0${i + 1}</b><span>${a.niveaux}</span><h2>${a.titre}</h2><p>${a.intro}</p><em>Lire le conseil <i>→</i></em></a>`).join('');
-  const body = `<section class="editorial-hero editorial-hero-conseils"><img src="/assets/icon-medal.svg" alt="" width="96" height="96"><div><p class="eyebrow">MÉTHODE & VIE AU CLUB</p><h1>Conseils pour progresser à cheval</h1><p class="lede">Des contenus pratiques et durables pour mieux réviser, observer son cheval et préparer ses séances.</p></div></section><div class="conseils-grid">${cards}</div>`;
-  return layout({path:'/conseils/',title:'Conseils équitation et préparation des Galops — Quizz Galop',description:'Conseils pratiques pour préparer son Galop, réviser efficacement, lire son cheval et organiser ses séances.',body,crumbs:[{nom:'Accueil',href:'/'},{nom:'Conseils',href:'/conseils/'}],bodyClass:'page-conseils-reference'});
+  const body = `<section class="editorial-hero editorial-hero-conseils"><img src="/assets/icon-medal.svg" alt="" width="96" height="96"><div><p class="eyebrow">MÉTHODE & MÉMORISATION</p><h1>Conseils pour progresser à cheval</h1><p class="lede">Des guides pratiques et concrets pour planifier tes révisions de Galop, éviter les erreurs classiques, observer ton cheval et aborder ton examen sereinement.</p></div></section><div class="conseils-grid">${cards}</div>
+  ${relatedGuidesHtml(GUIDES.slice(0, 3), 'OUTILS & SCHÉMAS', 'Complète ta méthode avec nos guides illustrés')}`;
+  return layout({path:'/conseils/',title:'Conseils équitation et préparation des Galops — Quizz Galop',description:'Conseils pratiques et méthodes de révision pour préparer tes Galops 1 à 7 : planning, sécurité avant de monter, langage du cheval et détente autonome.',body,crumbs:[{nom:'Accueil',href:'/'},{nom:'Conseils',href:'/conseils/'}],bodyClass:'page-conseils-reference'});
 }
 
 function pageConseil(a) {
   const sections = a.sections.map(([titre, texte], i) => `<section class="article-section"><span>0${i + 1}</span><div><h2>${titre}</h2><p>${texte}</p></div></section>`).join('');
-  const body = `<article class="article"><p class="eyebrow">CONSEIL · ${a.niveaux.toUpperCase()}</p><h1>${a.titre}</h1><p class="lede">${a.intro}</p>${sections}<div class="callout"><strong>À retenir</strong><p>Une notion devient solide quand tu peux l’expliquer avec tes mots et la reconnaître dans une situation réelle au club.</p></div><a class="btn-primaire" href="/progression/">Construire mon diagnostic</a></article>`;
-  return layout({path:`/conseils/${a.slug}/`,title:titreCourt(`${a.titre} — Quizz Galop`),description:a.intro,body,crumbs:[{nom:'Accueil',href:'/'},{nom:'Conseils',href:'/conseils/'},{nom:a.titre,href:`/conseils/${a.slug}/`}],bodyClass:'page-article-reference'});
+  const points = (a.points || []).length
+    ? `<div class="callout"><strong>À retenir en pratique</strong><ul>${a.points.map((pt) => `<li>${pt}</li>`).join('')}</ul></div>`
+    : `<div class="callout"><strong>À retenir</strong><p>Une notion devient solide quand tu peux l’expliquer avec tes mots et la reconnaître dans une situation réelle au club.</p></div>`;
+  const guidesLies = (a.guideSlugs || []).map((s) => GUIDES.find((g) => g.slug === s)).filter(Boolean);
+  const idxConseil = CONSEILS.findIndex((c) => c.slug === a.slug);
+  const autresConseils = [1, 2].map((off) => CONSEILS[(idxConseil + off) % CONSEILS.length]);
+  const ressourcesLiees = `<section class="related-strip"><p class="eyebrow">POURSUIVRE TA PRÉPARATION</p><h2>Ressources et conseils associés</h2><div class="related-cards">
+    ${guidesLies.map((g) => `<a class="related-card" href="/guides/${g.slug}/"><span>GUIDE · ${g.niveauxLabel}</span><strong>${g.h1.split(' : ')[0]}</strong><p>${g.intro.slice(0, 100).replace(/\s+\S*$/, '')}…</p><em>Ouvrir le guide →</em></a>`).join('')}
+    ${autresConseils.map((c) => `<a class="related-card" href="/conseils/${c.slug}/"><span>CONSEIL · ${c.niveaux}</span><strong>${c.titre}</strong><p>${c.intro.slice(0, 100).replace(/\s+\S*$/, '')}…</p><em>Lire l’article →</em></a>`).join('')}
+  </div></section>`;
+  const body = `<article class="article"><p class="eyebrow">CONSEIL · ${a.niveaux.toUpperCase()}</p><h1>${a.titre}</h1><p class="lede">${a.intro}</p>${sections}${points}<div class="fiche-nav"><a class="btn-primaire" href="/examen/">Passer un examen blanc</a><a class="btn-secondaire" href="/fiches/">Fiches PDF (Galops 1 à 7)</a><a class="btn-secondaire" href="/progression/">Mon diagnostic</a></div>${ressourcesLiees}</article>`;
+  return layout({
+    path:`/conseils/${a.slug}/`,
+    title:titreCourt(`${a.titre} — Quizz Galop`),
+    description:a.description || a.intro,
+    body,
+    crumbs:[{nom:'Accueil',href:'/'},{nom:'Conseils',href:'/conseils/'},{nom:a.titre,href:`/conseils/${a.slug}/`}],
+    bodyClass:'page-article-reference',
+    jsonLd:[{
+      '@context':'https://schema.org',
+      '@type':'Article',
+      headline:a.titre,
+      description:a.description || a.intro,
+      inLanguage:'fr',
+      dateModified:DATE_MAJ,
+      author:{'@type':'Organization',name:SITE.nom,url:`${SITE.origin}/`},
+      publisher:{'@type':'Organization',name:SITE.nom,url:`${SITE.origin}/`},
+      mainEntityOfPage:url(`/conseils/${a.slug}/`)
+    }]
+  });
 }
 
 /* ================= PROGRESSION LOCALE ================= */
 function pageProgression() {
   const catalogue = NIVEAUX.flatMap((n) => n.categories.flatMap((c) => c.quizzes.map((q) => ({id:`g${n.n}-${q.slug}`,niveau:n.n,titre:q.titre,total:q.questions.length,url:`/galop-${n.n}/${c.slug}/${q.slug}/`}))));
-  const body = `<section class="editorial-hero editorial-hero-progress"><img src="/assets/icon-medal.svg" alt="" width="96" height="96"><div><p class="eyebrow">TABLEAU DE BORD</p><h1>Ma progression</h1><p class="lede">Ton historique reste uniquement dans ce navigateur. Nous transformons tes résultats en prochaines actions concrètes.</p></div></section>
+  const body = `<section class="editorial-hero editorial-hero-progress"><img src="/assets/icon-medal.svg" alt="" width="96" height="96"><div><p class="eyebrow">TABLEAU DE BORD</p><h1>Ma progression Galops 1 à 7</h1><p class="lede">Ton historique reste uniquement dans ce navigateur, sans création de compte. Nous transformons tes scores en prochaines étapes concrètes pour cibler tes révisions.</p></div></section>
   <div class="progression-resume" id="progression-resume"><div class="skeleton-line"></div></div>
   <div id="progression-niveaux" class="progression-grid"></div>
   <div class="diagnostic" id="diagnostic"></div>
   <div class="progression-actions"><a class="btn-primaire" href="/examen/">Lancer un examen chronométré</a><button class="btn-texte" id="effacer-progression" type="button">Effacer mes résultats</button></div>
+  <section class="progression-editorial">
+    <p class="eyebrow">COMMENT UTILISER TON DIAGNOSTIC</p>
+    <h2>Repérer tes points faibles avant le passage en club</h2>
+    <p>Chaque fois que tu termines l’un des ${TOTAL_QUIZZES} quiz du site (${TOTAL_QUESTIONS} questions corrigées au total), ton meilleur score et ton nombre de tentatives sont enregistrés localement sur cet appareil. Le diagnostic repère en priorité les thèmes encore sous 75 % afin que tu ne perdes pas de temps à refaire ce que tu maîtrises déjà.</p>
+    <div class="examen-editorial-grid">
+      <article><h3>1. Consolider sous 75 %</h3><p>Quand un thème bloque, ouvre d’abord la fiche illustrée ou le guide correspondant avant de rejouer le quiz le lendemain.</p></article>
+      <article><h3>2. Valider à l’examen blanc</h3><p>Dès que ton niveau dépasse 80 % de réussite moyenne, passe deux examens blancs chronométrés de suite pour tester tes réflexes en mélangeant les thèmes.</p></article>
+      <article><h3>3. Relier à la pratique</h3><p>Utilise ces résultats comme repère personnel : seul ton enseignant et ton club évaluent la validation officielle de ton Galop.</p></article>
+    </div>
+    <div class="examen-pdf-links">
+      <a href="/fiches/">Toutes les fiches PDF</a>
+      <a href="/guides/">Guides &amp; schémas interactifs</a>
+      <a href="/conseils/reviser-apres-erreur/">Méthode : réviser après une erreur</a>
+    </div>
+  </section>
   <script>(function(){
     var catalogue=${JSON.stringify(catalogue).replace(/</g,'\\u003c')};
     var chevaux=${JSON.stringify(PICTOGRAMMES_CHEVAUX)};
@@ -731,21 +909,188 @@ function pageProgression() {
     document.getElementById('diagnostic').innerHTML=reco?'<div><span>PROCHAINE ÉTAPE CONSEILLÉE</span><h2>'+reco.titre+'</h2><p>'+(hist[reco.id]?'Consolide ce thème : ton meilleur score est de '+hist[reco.id].best+' / '+reco.total+'.':'Découvre ce thème pour faire avancer ton parcours Galop '+reco.niveau+'.')+'</p></div><a class="btn-primaire" href="'+reco.url+'">Commencer →</a>':'<div><span>PARCOURS TERMINÉ</span><h2>Bravo, tous les quiz ont été essayés.</h2><p>Passe en mode examen pour mélanger les thèmes.</p></div>';
     document.getElementById('effacer-progression').onclick=function(){if(confirm('Effacer tous les scores enregistrés sur cet appareil ?')){localStorage.removeItem(key);location.reload()}};
   })();</script>`;
-  return layout({path:'/progression/',title:'Ma progression — Quizz Galop',description:'Tableau de bord local : scores, avancement par Galop et recommandation du prochain quiz.',body,crumbs:[{nom:'Accueil',href:'/'},{nom:'Progression',href:'/progression/'}],bodyClass:'page-progression-reference'});
+  return layout({path:'/progression/',title:'Ma progression Galops 1 à 7 — Quizz Galop',description:'Suis gratuitement ta progression aux Galops 1 à 7 sans inscription : scores par niveau, thèmes à retravailler et recommandation du prochain quiz.',body,crumbs:[{nom:'Accueil',href:'/'},{nom:'Progression',href:'/progression/'}],bodyClass:'page-progression-reference'});
 }
 
 /* ================= EXAMEN BLANC ================= */
 function pageExamenBlanc() {
   const banque = NIVEAUX.map((n) => ({n:n.n,questions:n.categories.flatMap((c) => c.quizzes.flatMap((q) => q.questions.map((x) => ({...x,theme:q.titre}))))}));
-  const body = `<div class="examen-hero"><img class="exam-emblem" src="/assets/logo-embleme.svg" alt="" width="120" height="120"><div><p class="eyebrow">CONDITIONS D’EXAMEN</p><h1>Examen blanc chronométré</h1><p class="lede">20 questions mélangées, un chrono visible et aucune correction avant le résultat final.</p></div><div class="examen-horloge" aria-hidden="true"><span>20</span><small>questions</small><i>⏱</i></div></div><div id="exam-app" class="exam-app"></div>
+  const pdfLinks = PROGRAMMES.map((p) => `<a href="/assets/pdf/fiche-revision-galop-${p.n}.pdf" download>Fiche Galop ${p.n} (PDF) ↓</a>`).join('');
+  const body = `<div class="examen-hero"><img class="exam-emblem" src="/assets/logo-embleme.svg" alt="" width="120" height="120"><div><p class="eyebrow">CONDITIONS D’EXAMEN · GALOPS 1 À 7</p><h1>Examen blanc Galop chronométré</h1><p class="lede">20 questions tirées au sort dans ton niveau, un chrono visible et un bilan immédiat des thèmes à retravailler, sans inscription.</p></div><div class="examen-horloge" aria-hidden="true"><span>20</span><small>questions</small><i>⏱</i></div></div><div id="exam-app" class="exam-app"></div>
+  <section class="examen-editorial">
+    <p class="eyebrow">ENTRAÎNEMENT & RÉVISION IMPRIMABLE</p>
+    <h2>Comment tirer le meilleur parti de l’examen blanc ?</h2>
+    <p>Contrairement aux quiz thématiques qui corrigent chaque question immédiatement, l’examen blanc mélange l’ensemble des thèmes de ton niveau (connaissance du cheval, soins, matériel, locomotion, sécurité et pratique) afin de reproduire un véritable test de contrôle théorique.</p>
+    <div class="examen-editorial-grid">
+      <article><h3>Tirage aléatoire à chaque essai</h3><p>Chaque nouvelle série pioche 20 questions différentes dans notre banque de ${TOTAL_QUESTIONS} questions corrigées, ce qui permet de t’entraîner plusieurs fois sans retrouver le même ordre.</p></article>
+      <article><h3>Bilan par thème prioritaire</h3><p>À la fin de l’épreuve, le bilan identifie tes trois thèmes les plus fragiles avec un lien direct vers la fiche de révision correspondante et l’option d’imprimer ton résultat.</p></article>
+      <article><h3>Rappel sur le passage en club</h3><p>Le format exact de l’évaluation (questions orales, questionnaire écrit ou mise en situation) dépend de ton centre équestre et de ton enseignant : cet outil sert d’entraînement complémentaire indépendant.</p></article>
+    </div>
+    <h3>Besoin d’un support papier à imprimer ?</h3>
+    <p>Télécharge directement nos sept fiches de révision illustrées au format PDF prêt à imprimer, avec planches légendées, checklists et lexiques :</p>
+    <div class="examen-pdf-links">${pdfLinks}</div>
+  </section>
   <script>(function(){var app=document.getElementById('exam-app'), banque=${JSON.stringify(banque).replace(/</g,'\\u003c')};
-  app.innerHTML='<div class="exam-start"><h2>Quel niveau prépares-tu ?</h2><div class="exam-levels">'+banque.map(function(x){return '<button type="button" data-n="'+x.n+'">Galop '+x.n+'</button>'}).join('')+'</div><p>Le chrono démarre à la première question. Ton bilan affichera les thèmes à retravailler.</p></div>';
+  app.innerHTML='<div class="exam-start"><h2>Quel niveau prépares-tu ?</h2><div class="exam-levels">'+banque.map(function(x){return '<button type="button" data-n="'+x.n+'">Galop '+x.n+'</button>'}).join('')+'</div><p>Le chrono démarre à la première question. Ton bilan affichera les thèmes à retravailler et la correction complète.</p></div>';
   app.addEventListener('click',function(e){var b=e.target.closest('[data-n]');if(!b)return;demarrer(+b.dataset.n)});
   function melanger(a){return a.slice().sort(function(){return Math.random()-.5})}
   function formater(ms){var s=Math.floor(ms/1000),m=Math.floor(s/60);return String(m).padStart(2,'0')+':'+String(s%60).padStart(2,'0')}
-  function demarrer(n){var qs=melanger(banque.find(function(x){return x.n===n}).questions).slice(0,20),i=0,rep=[],debut=Date.now(),timer=setInterval(tick,250);function tick(){var t=document.getElementById('exam-chrono');if(t)t.textContent=formater(Date.now()-debut)}function render(){var q=qs[i],pct=Math.round(100*(i+1)/qs.length);app.innerHTML='<div class="exam-head"><span>Galop '+n+'</span><time id="exam-chrono">'+formater(Date.now()-debut)+'</time><strong>'+(i+1)+' / '+qs.length+'</strong></div><div class="quiz-barre" role="progressbar" aria-label="Progression de l’examen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i style="width:'+pct+'%"></i></div><div class="quiz-question" role="group" aria-labelledby="exam-enonce"><h2 class="enonce" id="exam-enonce" tabindex="-1">'+q.q+'</h2>'+(q.image?'<figure class="quiz-visuel"><img src="'+q.image+'" alt="'+(q.imageAlt||'')+'" width="1536" height="1024" decoding="async"></figure>':'')+'<div class="quiz-options" role="group" aria-labelledby="exam-enonce">'+q.options.map(function(o,k){return '<button class="quiz-option" type="button" data-r="'+k+'">'+o+'</button>'}).join('')+'</div></div>';var titre=document.getElementById('exam-enonce');if(titre)titre.focus();app.querySelectorAll('[data-r]').forEach(function(x){x.onclick=function(){rep.push(+x.dataset.r);i++;i<qs.length?render():resultat()}})}function resultat(){clearInterval(timer);var duree=formater(Date.now()-debut),score=qs.reduce(function(s,q,k){return s+(q.bonne===rep[k]?1:0)},0),themes={};qs.forEach(function(q,k){themes[q.theme]=themes[q.theme]||[0,0];themes[q.theme][1]++;if(q.bonne===rep[k])themes[q.theme][0]++});var faibles=Object.entries(themes).sort(function(a,b){return a[1][0]/a[1][1]-b[1][0]/b[1][1]}).slice(0,3);app.innerHTML='<div class="exam-result" role="status" aria-live="polite" tabindex="-1"><span>EXAMEN TERMINÉ · '+duree+'</span><strong>'+score+' / '+qs.length+'</strong><h2>'+(score/qs.length>=.75?'Bon niveau général':'Continue à consolider')+'</h2><p>Thèmes prioritaires :</p><ul>'+faibles.map(function(x){return '<li><b>'+x[0]+'</b><span>'+x[1][0]+' / '+x[1][1]+'</span></li>'}).join('')+'</ul><div><button class="btn-primaire" id="again">Nouvel examen</button><a class="btn-secondaire" href="/fiches/galop-'+n+'/">Revoir la fiche</a></div></div>';app.querySelector('.exam-result').focus();document.getElementById('again').onclick=function(){demarrer(n)}}render()}
+  function echapper(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function demarrer(n){var entree=banque.find(function(x){return x.n===n});if(!entree)return;var qs=melanger(entree.questions).slice(0,20),i=0,rep=[],debut=Date.now(),timer=setInterval(tick,250);function tick(){var t=document.getElementById('exam-chrono');if(t)t.textContent=formater(Date.now()-debut)}function render(){var q=qs[i],pct=Math.round(100*(i+1)/qs.length);app.innerHTML='<div class="exam-head"><span>Galop '+n+'</span><time id="exam-chrono">'+formater(Date.now()-debut)+'</time><strong>'+(i+1)+' / '+qs.length+'</strong></div><div class="quiz-barre" role="progressbar" aria-label="Progression de l’examen" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'"><i style="width:'+pct+'%"></i></div><div class="quiz-question" role="group" aria-labelledby="exam-enonce"><h2 class="enonce" id="exam-enonce" tabindex="-1">'+echapper(q.q)+'</h2>'+(q.image?'<figure class="quiz-visuel"><img src="'+echapper(q.image)+'" alt="'+echapper(q.imageAlt||'')+'" width="1536" height="1024" decoding="async"></figure>':'')+'<div class="quiz-options" role="group" aria-labelledby="exam-enonce">'+q.options.map(function(o,k){return '<button class="quiz-option" type="button" data-r="'+k+'">'+echapper(o)+'</button>'}).join('')+'</div></div>';var titre=document.getElementById('exam-enonce');if(titre)titre.focus();app.querySelectorAll('[data-r]').forEach(function(x){x.onclick=function(){rep.push(+x.dataset.r);i++;i<qs.length?render():resultat()}})}function resultat(){clearInterval(timer);var duree=formater(Date.now()-debut),score=qs.reduce(function(s,q,k){return s+(q.bonne===rep[k]?1:0)},0),themes={};qs.forEach(function(q,k){themes[q.theme]=themes[q.theme]||[0,0];themes[q.theme][1]++;if(q.bonne===rep[k])themes[q.theme][0]++});var faibles=Object.entries(themes).sort(function(a,b){return a[1][0]/a[1][1]-b[1][0]/b[1][1]}).slice(0,3);var erreursHtml=qs.map(function(q,k){if(q.bonne===rep[k])return '';return '<li><strong>'+echapper(q.q)+'</strong><br><span class="quiz-corrige-rep">Bonne réponse : '+echapper(q.options[q.bonne])+'</span> — '+echapper(q.explication||'')+'</li>'}).filter(Boolean).join('');app.innerHTML='<div class="exam-result" role="status" aria-live="polite" tabindex="-1"><span>EXAMEN BLANC GALOP '+n+' · '+duree+'</span><strong>'+score+' / '+qs.length+'</strong><h2>'+(score/qs.length>=.75?'Bon niveau général':'Continue à consolider')+'</h2><p>Thèmes prioritaires :</p><ul>'+faibles.map(function(x){return '<li><b>'+echapper(x[0])+'</b><span>'+x[1][0]+' / '+x[1][1]+'</span></li>'}).join('')+'</ul>'+(erreursHtml?'<details class="quiz-corriges-memo" open><summary>Voir la correction de tes erreurs</summary><ol class="quiz-corriges-list">'+erreursHtml+'</ol></details>':'')+'<div class="fiche-nav"><button class="btn-primaire" id="again" type="button">Nouvel examen</button><button class="btn-secondaire" id="exam-print" type="button">Imprimer mon bilan</button><a class="btn-secondaire" href="/fiches/galop-'+n+'/">Revoir la fiche Galop '+n+'</a></div></div>';app.querySelector('.exam-result').focus();document.getElementById('again').onclick=function(){demarrer(n)};var pb=document.getElementById('exam-print');if(pb)pb.onclick=function(){window.print()}}render()}
+  try{var p=new URLSearchParams(location.search).get('galop');var gn=parseInt(p||'',10);if(gn>=1&&gn<=7)demarrer(gn)}catch(e){}
   })();</script>`;
-  return layout({path:'/examen/',title:'Examen blanc chronométré — Quizz Galop',description:'Simule un examen théorique Galop avec 20 questions mélangées, un chrono et un bilan par thème.',body,crumbs:[{nom:'Accueil',href:'/'},{nom:'Examen',href:'/examen/'}],bodyClass:'page-examen-reference'});
+  return layout({
+    path:'/examen/',
+    title:'Examen blanc Galop 1 à 7 : test chronométré — Quizz Galop',
+    description:'Simule un examen théorique Galop 1 à 7 gratuit : 20 questions tirées au sort, chrono, correction des erreurs, bilan par thème et fiches PDF à imprimer.',
+    body,
+    crumbs:[{nom:'Accueil',href:'/'},{nom:'Examen blanc',href:'/examen/'}],
+    bodyClass:'page-examen-reference',
+    jsonLd:[{
+      '@context':'https://schema.org',
+      '@type':'Quiz',
+      name:'Examen blanc chronométré Galops 1 à 7',
+      description:'Simulation d’examen théorique d’équitation de 20 questions mélangées par niveau (Galop 1 à Galop 7) avec chronomètre et correction.',
+      educationalLevel:'Galops 1 à 7',
+      inLanguage:'fr',
+      isAccessibleForFree:true,
+      numberOfQuestions:20,
+      provider:{'@type':'Organization',name:SITE.nom,url:`${SITE.origin}/`}
+    }]
+  });
+}
+
+/* ================= GUIDES THÉMATIQUES ILLUSTRÉS ================= */
+function pageGuides() {
+  const cards = GUIDES.map((g, i) => `<a class="guide-card" href="/guides/${g.slug}/">
+    <div class="guide-card-meta"><span>${String(i + 1).padStart(2, '0')} · ${g.categorie}</span><span>${g.niveauxLabel}</span></div>
+    <h2>${g.h1.split(' : ')[0]}</h2>
+    <p>${g.intro}</p>
+    <em>Ouvrir le guide et son outil →</em>
+  </a>`).join('');
+  const body = `<section class="editorial-hero"><img src="/assets/logo-embleme.svg" alt="" width="120" height="120"><div><p class="eyebrow">SCHÉMAS & OUTILS INTERACTIFS</p><h1>Guides thématiques Galops 1 à 7</h1><p class="lede">Dix guides complets, schémas interactifs et tableaux de référence pour réviser en profondeur les grands chapitres de la théorie équestre : manège, anatomie, robes, matériel, allures, sabot, mors et santé.</p></div></section>
+  <div class="fiches-resume" aria-label="Aperçu des guides"><div><strong>${GUIDES.length}</strong><span>guides piliers</span></div><div><strong>8</strong><span>outils &amp; filtres</span></div><div><strong>100 %</strong><span>gratuit &amp; imprimable</span></div></div>
+  <div class="guides-grid">${cards}</div>
+  <div class="fiche-nav" style="margin-top:32px"><a class="btn-primaire" href="/fiches/">Voir les 7 fiches PDF par Galop</a><a class="btn-secondaire" href="/examen/">Passer un examen blanc</a></div>`;
+  return layout({
+    path: '/guides/',
+    title: 'Guides illustrés équitation Galops 1 à 7 — Quizz Galop',
+    description: 'Dix guides gratuits avec schémas et outils interactifs pour les Galops 1 à 7 : manège, anatomie, robes, selle, filet, allures, sabot, mors et plantes toxiques.',
+    body,
+    crumbs: [{ nom: 'Accueil', href: '/' }, { nom: 'Guides', href: '/guides/' }],
+    bodyClass: 'page-guides-reference'
+  });
+}
+
+function pageGuide(g) {
+  const planchesHtml = (g.planches || []).length
+    ? `<section class="fiche-section"><div class="fiche-section-heading"><p class="eyebrow">PLANCHES ILLUSTRÉES</p><h2>Schémas à mémoriser</h2></div><div class="fiche-planches">${g.planches.map((pl, idx) => `<figure class="fiche-planche"><img src="${pl.src}" alt="${echapperHtml(pl.alt)}" width="1536" height="1024" loading="${idx ? 'lazy' : 'eager'}"><figcaption><span>PLANCHE 0${idx + 1}</span><p>${pl.legende}</p>${pl.reperes?.length ? `<ol class="fiche-reperes">${pl.reperes.map((r, ri) => `<li><b>${ri + 1}</b><span>${r}</span></li>`).join('')}</ol>` : ''}</figcaption></figure>`).join('')}</div></section>`
+    : '';
+  const outilHtml = g.outil ? renduOutilGuide(g.outil) : '';
+  const tableauHtml = g.tableau
+    ? `<section class="fiche-section"><div class="fiche-section-heading"><p class="eyebrow">TABLEAU DE SYNTHÈSE</p><h2>${g.tableau.titre}</h2></div><div class="guide-table-wrap"><table class="guide-table"><thead><tr>${g.tableau.colonnes.map((c) => `<th>${c}</th>`).join('')}</tr></thead><tbody>${g.tableau.lignes.map((row) => `<tr>${row.map((cell, ci) => `<td>${ci === 0 ? `<strong>${cell}</strong>` : cell}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`
+    : '';
+  const chapitres = g.sections.map((s, i) => `<article class="fiche-chapitre"><span>0${i + 1}</span><div><h2>${s.titre}</h2><p>${s.texte}</p><ul>${s.points.map((pt) => `<li>${pt}</li>`).join('')}</ul></div></article>`).join('');
+  const erreurs = g.erreurs.map((e) => `<article><span>PIÈGE FRÉQUENT</span><h3>${e.erreur}</h3><p><strong>Le bon réflexe :</strong> ${e.correction}</p></article>`).join('');
+  const faq = `<section class="niveau-faq"><p class="eyebrow">QUESTIONS FRÉQUENTES</p><h2>Questions clés sur ce thème</h2><div class="faq">${g.faq.map((f) => `<details><summary>${f.q}</summary><p>${f.r}</p></details>`).join('')}</div></section>`;
+
+  // Résoudre les cartes de quiz associées depuis NIVEAUX
+  const quizCards = [];
+  for (const qUrl of (g.quizUrls || [])) {
+    for (const n of NIVEAUX) {
+      for (const c of n.categories) {
+        const found = c.quizzes.find((q) => `/galop-${n.n}/${c.slug}/${q.slug}/` === qUrl);
+        if (found) quizCards.push(quizCardHtml(n, c, found));
+      }
+    }
+  }
+  const blocQuiz = quizCards.length
+    ? `<section class="fiche-section"><div class="fiche-section-heading"><p class="eyebrow">TESTE TES CONNAISSANCES</p><h2>Quiz corrigés sur ce thème</h2></div>${quizCarouselHtml(quizCards.join(''), `Quiz liés à ${g.h1}`)}</section>`
+    : '';
+
+  const fichesLiens = g.niveaux.map((nv) => `<a class="btn-secondaire" href="/fiches/galop-${nv}/">Fiche Galop ${nv} (PDF)</a>`).join('');
+  const guidesConnexes = (g.relatedGuides || []).map((slug) => GUIDES.find((x) => x.slug === slug)).filter(Boolean);
+
+  const printScript = `<script>document.querySelectorAll('[data-print-guide]').forEach(function(b){b.addEventListener('click',function(){window.print();});});</script>`;
+
+  const body = `<article class="guide-article">
+  <section class="editorial-hero"><img src="/assets/logo-embleme.svg" alt="" width="120" height="120"><div><p class="eyebrow">${g.eyebrow}</p><h1>${g.h1}</h1><p class="lede">${g.intro}</p></div></section>
+  <section class="guide-quick-answer"><p class="eyebrow">RÉPONSE IMMÉDIATE</p><h2>${g.reponseRapide.titre}</h2><ul>${g.reponseRapide.points.map((pt) => `<li>${pt}</li>`).join('')}</ul></section>
+  ${outilHtml}
+  ${planchesHtml}
+  ${tableauHtml}
+  ${pubContenu('guide-milieu')}
+  <section class="fiche-section fiche-cours"><div class="fiche-section-heading"><p class="eyebrow">EXPLICATIONS DÉTAILLÉES</p><h2>Comprendre et retenir durablement</h2></div>${chapitres}</section>
+  <section class="fiche-section"><div class="fiche-section-heading"><p class="eyebrow">AUTO-CORRECTION</p><h2>Erreurs fréquentes à éviter</h2></div><div class="fiche-erreurs">${erreurs}</div></section>
+  ${blocQuiz}
+  ${faq}
+  ${relatedGuidesHtml(guidesConnexes, 'CONTINUER L’EXPLORATION', 'Autres guides thématiques recommandés')}
+  <div class="source-officielle fiche-source"><span>Repère pédagogique</span><p>Ce guide indépendant synthétise les notions couramment travaillées en club pour préparer les Galops. Vérifie toujours les attentes spécifiques de ton enseignant et du programme officiel.</p></div>
+  <div class="fiche-nav"><a class="btn-primaire" href="/examen/?galop=${g.niveaux[0]}">Examen blanc Galop ${g.niveaux[0]}</a>${fichesLiens}</div>
+  </article>${printScript}`;
+
+  return layout({
+    path: `/guides/${g.slug}/`,
+    title: titreCourt(`${g.title} — Quizz Galop`, 'Quizz Galop'),
+    description: g.description,
+    body,
+    crumbs: [
+      { nom: 'Accueil', href: '/' },
+      { nom: 'Guides', href: '/guides/' },
+      { nom: g.h1.split(' : ')[0], href: `/guides/${g.slug}/` }
+    ],
+    bodyClass: 'page-guide-reference',
+    jsonLd: [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'Article',
+        headline: g.h1,
+        description: g.description,
+        inLanguage: 'fr',
+        dateModified: DATE_MAJ,
+        author: { '@type': 'Organization', name: SITE.nom, url: `${SITE.origin}/` },
+        publisher: { '@type': 'Organization', name: SITE.nom, url: `${SITE.origin}/` },
+        mainEntityOfPage: url(`/guides/${g.slug}/`)
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: g.faq.map((f) => ({
+          '@type': 'Question',
+          name: f.q,
+          acceptedAnswer: { '@type': 'Answer', text: f.r }
+        }))
+      }
+    ]
+  });
+}
+
+/* ================= À PROPOS & DÉMARCHE ÉDITORIALE ================= */
+function pageAPropos() {
+  const body = `<article class="legal-document"><img src="/assets/logo-embleme.svg" alt="" width="120" height="120"><p class="eyebrow">TRANSPARENCE & MÉTHODE</p>
+<h1>À propos de Quizz Galop</h1>
+<p class="lede">Quizz Galop est une plateforme indépendante et gratuite dédiée à la révision de la théorie équestre des Galops 1 à 7 : ${TOTAL_QUIZZES} quiz corrigés (${TOTAL_QUESTIONS} questions), 7 fiches illustrées téléchargeables en PDF, ${GUIDES.length} guides interactifs et un examen blanc chronométré.</p>
+
+<h2>Notre démarche éditoriale</h2>
+<p>Chaque fiche, quiz et guide est rédigé comme une reformulation pédagogique originale structurée autour des grands axes publics du programme fédéral des Galops Cavalier 1 à 7 (connaissance du cheval, soins, matériel, travail à pied et pratique montée). L’objectif est d’aider les cavaliers à comprendre le « pourquoi » derrière chaque règle, plutôt que de réciter des définitions sans lien avec le cheval.</p>
+<p>Nos contenus sont vérifiés pour leur cohérence pédagogique, leur clarté et leur sécurité : aucune affirmation administrative figée (âge minimum, barème d’examen ou modalités de passage) n’est présentée comme une règle officielle, car celles-ci relèvent exclusivement de la Fédération Française d’Équitation et de votre club.</p>
+
+<h2>Indépendance vis-à-vis de la FFE</h2>
+<p>Quizz Galop est un projet indépendant, non affilié à la Fédération Française d’Équitation (FFE). Le site complète les cours en centre équestre et les manuels officiels, mais ne remplace jamais l’enseignement pratique encadré par un moniteur diplômé.</p>
+
+<h2>Gratuité, vie privée et financement</h2>
+<p>L’ensemble des quiz, guides, examens blancs et fiches PDF est accessible librement, sans inscription et sans abonnement. Votre progression est enregistrée uniquement sur votre propre appareil via le navigateur (<code>localStorage</code>). Le fonctionnement du site est financé de façon sobre par la publicité (Google AdSense), avec gestion transparente du consentement.</p>
+
+<div class="fiche-nav"><a class="btn-primaire" href="/quiz/">Explorer les quiz</a><a class="btn-secondaire" href="/fiches/">Voir les fiches PDF</a><a class="btn-secondaire" href="/guides/">Découvrir les guides</a></div>
+</article>`;
+  return layout({
+    path: '/a-propos/',
+    title: 'À propos et démarche éditoriale — Quizz Galop',
+    description: 'Découvre la mission, la méthode pédagogique, l’indépendance vis-à-vis de la FFE et le modèle 100 % gratuit de Quizz Galop pour réviser les Galops 1 à 7.',
+    body,
+    crumbs: [{ nom: 'Accueil', href: '/' }, { nom: 'À propos', href: '/a-propos/' }],
+    bodyClass: 'page-legal-reference'
+  });
 }
 
 /* ================= Pages légales minimales ================= */
@@ -821,9 +1166,11 @@ let pages = 0;
 ecrire('', pageAccueil()); pages++;
 ecrire('quiz', pageHubQuiz()); pages++;
 ecrire('fiches', pageFiches()); pages++;
+ecrire('guides', pageGuides()); pages++;
 ecrire('conseils', pageConseils()); pages++;
 ecrire('progression', pageProgression()); pages++;
 ecrire('examen', pageExamenBlanc()); pages++;
+ecrire('a-propos', pageAPropos()); pages++;
 ecrire('mentions-legales', pageMentionsLegales()); pages++;
 ecrire('confidentialite', pageConfidentialite()); pages++;
 
@@ -831,10 +1178,17 @@ const urls = [
   { loc: url('/'), priority: '1.0' },
   { loc: url('/quiz/'), priority: '0.9' },
   { loc: url('/fiches/'), priority: '0.9' },
+  { loc: url('/guides/'), priority: '0.9' },
   { loc: url('/conseils/'), priority: '0.7' },
   { loc: url('/progression/'), priority: '0.6' },
-  { loc: url('/examen/'), priority: '0.8' }
+  { loc: url('/examen/'), priority: '0.8' },
+  { loc: url('/a-propos/'), priority: '0.5' }
 ];
+
+for (const g of GUIDES) {
+  ecrire(`guides/${g.slug}`, pageGuide(g)); pages++;
+  urls.push({ loc: url(`/guides/${g.slug}/`), priority: '0.85' });
+}
 
 for (const p of PROGRAMMES) {
   ecrire(`fiches/galop-${p.n}`, pageFiche(p)); pages++;
@@ -895,9 +1249,9 @@ fs.writeFileSync(path.join(OUT, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap
 
 const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${urls.map((u) => `  <url><loc>${u.loc}</loc><priority>${u.priority}</priority></url>`).join('\n')}
+${urls.map((u) => `  <url><loc>${u.loc}</loc><lastmod>${DATE_MAJ}</lastmod><priority>${u.priority}</priority></url>`).join('\n')}
 </urlset>
 `;
 fs.writeFileSync(path.join(OUT, 'sitemap.xml'), sitemapXml, 'utf8');
 
-console.log(`${pages} pages générées (${NIVEAUX.length} niveaux, fiches, conseils et examen chronométré).`);
+console.log(`${pages} pages générées (${NIVEAUX.length} niveaux, fiches, ${GUIDES.length} guides illustrés, conseils, examen chronométré et à-propos).`);

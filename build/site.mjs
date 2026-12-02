@@ -37,6 +37,7 @@ const NAV = [
   ['/', 'Accueil'],
   ['/quiz/', 'Quiz'],
   ['/fiches/', 'Fiches'],
+  ['/guides/', 'Guides'],
   ['/conseils/', 'Conseils'],
   ['/progression/', 'Progression'],
   ['/examen/', 'Examen']
@@ -307,11 +308,13 @@ export function layout(o) {
 <meta property="og:title" content="${o.title}">
 <meta property="og:description" content="${o.description}">
 <meta property="og:url" content="${canonical}">
-<meta property="og:image" content="${url('/assets/og-quizzgalop.svg')}">
+<meta property="og:image" content="${url(o.ogImage || '/assets/og-quizzgalop.png')}">
+<meta property="og:image:width" content="${o.ogImageWidth || '1200'}">
+<meta property="og:image:height" content="${o.ogImageHeight || '630'}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="${o.title}">
 <meta name="twitter:description" content="${o.description}">
-<meta name="twitter:image" content="${url('/assets/og-quizzgalop.svg')}">
+<meta name="twitter:image" content="${url(o.ogImage || '/assets/og-quizzgalop.png')}">
 <meta name="theme-color" content="#f9f3e9">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -344,8 +347,8 @@ ${o.masquerFooter ? '' : `<div class="shell">
     <div class="footer-marque"><img class="footer-fer" src="/assets/icon-horseshoe.svg" alt="" width="96" height="96"><strong>RÉVISION ÉQUESTRE<br><em>EN LIGNE</em></strong><div class="ornement-line"><i></i><b>✦</b><i></i></div><p>La plateforme de référence pour réviser et réussir ses examens de Galop, du Galop 1 à 7, selon le programme officiel.</p></div>
     <div><h2>Niveaux</h2><ul>${NIVEAUX.map((n) => `<li><a href="/galop-${n}/">Galop ${n}</a></li>`).join('')}<li><a href="/quiz/">Tous les niveaux</a></li></ul></div>
     <div><h2>Quiz</h2><ul><li><a href="/quiz/">Quiz par thème</a></li><li><a href="/examen/">Quiz aléatoires</a></li><li><a href="/examen/">Examens blancs</a></li><li><a href="/progression/">Suivre ma progression</a></li></ul></div>
-    <div><h2>Ressources</h2><ul><li><a href="/fiches/">Programme FFE</a></li><li><a href="/conseils/">Conseils pour réviser</a></li><li><a href="/fiches/">Fiches pratiques</a></li></ul></div>
-    <div><h2>Légal</h2><ul><li><a href="/mentions-legales/">Mentions légales</a></li><li><a href="/confidentialite/">Confidentialité</a></li>${PUB.client ? '<li><a href="#" data-rouvrir-consent>Gérer mes cookies</a></li>' : ''}</ul></div>
+    <div><h2>Ressources</h2><ul><li><a href="/fiches/">Fiches PDF (1 à 7)</a></li><li><a href="/guides/">Guides illustrés</a></li><li><a href="/conseils/">Conseils de révision</a></li><li><a href="/a-propos/">À propos &amp; méthode</a></li></ul></div>
+    <div><h2>Légal</h2><ul><li><a href="/mentions-legales/">Mentions légales</a></li><li><a href="/confidentialite/">Confidentialité</a></li><li><a href="/a-propos/">Démarche éditoriale</a></li>${PUB.client ? '<li><a href="#" data-rouvrir-consent>Gérer mes cookies</a></li>' : ''}</ul></div>
   </div>
   <div class="footer-newsletter footer-resources"><div class="newsletter-icon"><img src="/assets/icon-cap.svg" alt="" width="64" height="64"></div><div><h2>Continue ta révision</h2><p>Retrouve une ressource adaptée à ton objectif du moment.</p></div><div class="footer-resource-actions"><a href="/fiches/">Voir les fiches <span>→</span></a><a href="/examen/">Examen blanc <span>→</span></a></div></div>
   <div class="footer-bas"><span class="footer-compliance"><img src="/assets/icon-medal.svg" alt="" width="24" height="24">Conforme au programme officiel FFE</span><span>© ${new Date().getFullYear()} Quizz Galop — Tous droits réservés.</span><div class="footer-social footer-shortcuts"><a href="/fiches/" aria-label="Fiches de révision">F</a><a href="/quiz/" aria-label="Tous les quiz">Q</a><a href="/examen/" aria-label="Examen blanc">E</a></div></div>

@@ -14,7 +14,7 @@ const DIST = path.join(ROOT, 'dist');
    fichiers finaux sont recopiés dans assets/pdf/. Sans cette exclusion, chaque
    PDF est publié deux fois (12 Mo en double + duplicate content pour Google). */
 const EXCLUS = new Set([
-  'dist', 'build', 'data', 'output', 'node_modules', '.git', '.github', '.claude',
+  'dist', 'build', 'data', 'output', 'tmp', 'examen-blanc', 'node_modules', '.git', '.github', '.claude',
   'package.json', 'package-lock.json', 'README.md', '.gitignore'
 ]);
 
@@ -68,6 +68,8 @@ fs.writeFileSync(path.join(DIST, '_headers'), `/assets/*
    clairement que la page a été retirée et transfère le peu de signal acquis. */
 fs.writeFileSync(path.join(DIST, '_redirects'), `/premium /  301
 /premium/* /  301
+/examen-blanc /examen/  301
+/examen-blanc/* /examen/  301
 `);
 
 const mo = (octets / 1048576).toFixed(1);
